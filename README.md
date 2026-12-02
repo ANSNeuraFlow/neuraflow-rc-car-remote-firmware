@@ -1,105 +1,72 @@
-# NeuraFlow RC Car Remote Firmware
+# NeuraFlow RC Car Firmware
 
-ESP32 firmware that drives an RC car receiver over **analog throttle/steer (DAC)** and a **lights mode button pulse (GPIO)**. Hosts connect over **USB serial** using line-delimited **JSON + CRC16**.
+Firmware ESP32 (ESP-IDF 6.1) dla autka RC: serwo skrętu, regulator silnika (gaz), światła i apka web po Wi-Fi.
 
-## Requirements
+## Piny
 
-- [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/) (tested with ESP32 target)
-- ESP32 dev board with USB-UART bridge (CP210x, CH340, etc.)
-- RC car receiver wired to DAC outputs and the lights input
+| GPIO | Funkcja |
+| ---- | ------- |
+| 13 | Sygnał regulatora Hobbywing QuicRun 1625 (PWM 50 Hz, 1000–1500–2000 µs) |
+| 18 | Sygnał serwa EMAX ES08MD II (PWM 50 Hz) |
+| 4 | Światła przez tranzystor (PWM 5 kHz) |
+| 21 / 22 | I2C SDA / SCL — zarezerwowane (MPU-6050, INA219) |
+| 25 | Pasek WS2812 — zarezerwowany |
 
-## Hardware
+Wszystkie stałe są w `main/board.h`.
 
-| Signal   | ESP32 pin | Driver                                                                  |
-| -------- | --------- | ----------------------------------------------------------------------- |
-| Throttle | GPIO 25   | `DAC_CHAN_0`                                                            |
-| Steer    | GPIO 26   | `DAC_CHAN_1`                                                            |
-| Lights   | GPIO 4    | Digital out via BC547 (idle LOW, ~100 ms HIGH pulse per `cycle_lights`) |
+## Podłączenie gazu i serwa
 
-Level ranges and DAC mapping live in `main/config.h`. Forward throttle uses voltage **below** the center point; brake/reverse uses **above** center (host owns timing and reverse sequencing).
+```
+akumulator ──► regulator QuicRun ──► silnik
 
-## Build and flash
+przewód regulatora (3 żyły):
+  sygnał (biały/żółty) ──► ESP32 GPIO13
+  czerwony (BEC 6 V)   ──► serwo (+)        nie do ESP32, gdy płytka jest na USB
+  czarny (GND)         ──► serwo (−)  i  ESP32 GND
 
-```bash
-cd neuraflow-rc-car-remote-firmware
-idf.py set-target esp32   # first-time only
+serwo sygnał ──► ESP32 GPIO18
+```
+
+Regulator uzbraja się na neutralu przez 3 s po starcie płytki; do tego czasu gaz jest ignorowany.
+Włącz najpierw ESP32, potem regulator (albo oba naraz), z kołami w powietrzu.
+
+## Budowanie i wgrywanie
+
+```
+idf.py set-target esp32      # tylko za pierwszym razem
 idf.py build
-idf.py -p /dev/ttyUSB0 flash
+idf.py -p COM4 -b 115200 flash monitor
 ```
 
-Replace `/dev/ttyUSB0` with your port (`/dev/ttyACM*` on Linux, `COM*` on Windows).
+Na 460800 wgrywanie potrafiło się zrywać, stąd `-b 115200`.
 
-UART0 is dedicated to the protocol (`CONFIG_ESP_CONSOLE_NONE` in `sdkconfig.defaults`). There is no serial console log on the USB port — use the host tools below to talk to the device.
+## Sterowanie
 
-The host initiates communication after opening the serial port (typically `get_device_info`, then `get_state`).
+Sieć Wi-Fi `neuraflow-rc`, hasło `neuraflow`, strona `http://192.168.4.1`.
 
-## Serial protocol
+- Drążek: góra/dół to gaz, lewo/prawo to skręt. „Limit gazu” skaluje gaz po stronie strony.
+- Hamulec i wstecz obsługuje sam regulator: pierwsze pociągnięcie w dół hamuje, drugie po powrocie na neutral włącza wstecz.
+- Kalibracja skrętu: suwak i przyciski ±1/±5/±20 µs trzymają pozycję serwa, zapis trzech punktów trafia do NVS. Bez kalibracji serwo pracuje w zakresie 1350–1650 µs.
+- „Pełne lewo / prawo” trzyma skręt w firmware przez maks. 60 s (`BOARD_STEER_HOLD_MS`).
 
-Full command reference, CRC rules, level semantics, and brake/reverse guidance:
+## Zabezpieczenia
 
-**[`docs/serial-protocol.md`](docs/serial-protocol.md)**
+- 250 ms bez komend (`BOARD_LINK_TIMEOUT_MS`): gaz na neutral, skręt na środek.
+- Gaz jest zablokowany w trybie kalibracji i w „Teście skrętu”.
+- Utrata łącza w trakcie kalibracji wyłącza tryb kalibracji.
 
-Quick summary:
+## Protokół WebSocket (`/ws`)
 
-| Command           | Purpose                                       |
-| ----------------- | --------------------------------------------- |
-| `get_device_info` | Firmware version, protocol, level bounds      |
-| `get_state`       | Last applied `throttle_level` / `steer_level` |
-| `set_controls`    | Set throttle and/or steer (signed integers)   |
-| `cycle_lights`    | One pulse on the lights GPIO                  |
-| `heartbeat`       | Connectivity check                            |
+| Wiadomość | Znaczenie |
+| --------- | --------- |
+| `{"t":0.3,"s":-0.5}` | gaz i skręt, −1…1, ok. 30 Hz |
+| `{"cmd":"calib","on":true}` | tryb kalibracji |
+| `{"cmd":"calib_us","us":1420}` | impuls serwa w kalibracji |
+| `{"cmd":"cal","point":"left"}` | zapamiętaj punkt (`left` / `center` / `right`) |
+| `{"cmd":"save"}` | zapisz kalibrację |
+| `{"cmd":"invert","on":true}` | odwróć skręt |
+| `{"cmd":"hold","dir":-1}` | trzymaj pełny skręt (−1 / 0 / 1) |
+| `{"cmd":"steer_test","on":true}` | blokada gazu na czas testu skrętu |
+| `{"cmd":"lights","mode":"blink","bri":80,"hz":2}` | światła (`off` / `solid` / `blink`) |
 
-Example (CRC omitted; use host tooling to compute):
-
-```json
-{"cmd":"set_controls","data":{"throttle_level":3,"steer_level":-5},"crc":0}
-```
-
-## Host software
-
-### GUI bridge (recommended)
-
-For interactive driving, keyboard/gamepad input, and WebSocket access:
-
-```bash
-cd ../neuraflow-rc-car-bridge
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python main.py
-```
-
-See the [bridge README](../neuraflow-rc-car-bridge/README.md) for configuration, controls, and WebSocket messages.
-
-### CLI (scripting / smoke tests)
-
-```bash
-cd test-scripts
-pip install -e .
-python rc_car.py --port /dev/ttyUSB0 info
-python rc_car.py --port /dev/ttyUSB0 set --throttle-level 5
-python rc_car.py --port /dev/ttyUSB0 set --steer-level -10
-python rc_car.py --port /dev/ttyUSB0 state
-python rc_car.py --port /dev/ttyUSB0 cycle-lights
-```
-
-## Project layout
-
-```
-main/
-  main.c   # app entry
-  actuators.c                  # DAC + lights GPIO
-  protocol.c                   # JSON command dispatch
-  uart_transport.c             # line-framed UART I/O
-  crc16.c                      # CRC16-CCITT validation
-  config.h                     # pins, level limits, firmware version
-docs/
-  serial-protocol.md           # protocol specification
-test-scripts/
-  rc_car.py                    # host CLI
-  cmd.py                       # CRC + serial helpers
-```
-
-## Related repos
-
-- **`neuraflow-rc-car-bridge`** — local Python bridge (GUI, gamepad, WebSocket)
-- **`neuraflow-web`** — future web UI integration via the bridge
+Firmware co 200 ms wysyła status: `us, left, center, right, cal, inv, calib, calerr, armed, esc, test, hold, hold_s, light, bri, hz`.

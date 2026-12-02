@@ -1,0 +1,38 @@
+#pragma once
+
+#include "driver/gpio.h"
+
+#define BOARD_ESC_PWM_GPIO GPIO_NUM_13
+#define BOARD_SERVO_GPIO GPIO_NUM_18
+#define BOARD_I2C_SDA_GPIO GPIO_NUM_21
+#define BOARD_I2C_SCL_GPIO GPIO_NUM_22
+#define BOARD_LEDSTRIP_GPIO GPIO_NUM_25
+
+#define BOARD_WIFI_SSID "neuraflow-rc"
+#define BOARD_WIFI_PASS "neuraflow"
+#define BOARD_WIFI_CHANNEL 1
+#define BOARD_WIFI_MAX_CONN 2
+
+#define BOARD_ESC_PWM_HZ 50
+#define BOARD_ESC_US_MIN 1000
+#define BOARD_ESC_US_NEUTRAL 1500
+#define BOARD_ESC_US_MAX 2000
+#define BOARD_ESC_ARM_MS 3000
+
+#define BOARD_SERVO_PWM_HZ 50
+#define BOARD_SERVO_US_MIN 1000
+#define BOARD_SERVO_US_CENTER 1500
+#define BOARD_SERVO_US_MAX 2000
+#define BOARD_SERVO_DEFAULT_SPAN 150
+#define BOARD_SERVO_MIN_SPAN 50
+
+#define BOARD_LIGHTS_GPIO GPIO_NUM_4
+#define BOARD_LIGHTS_PWM_HZ 5000
+#define BOARD_LIGHTS_HZ_MIN 0.5f
+#define BOARD_LIGHTS_HZ_MAX 10.0f
+
+#define BOARD_LINK_TIMEOUT_MS 250
+/* Full-lock hold from the web app survives link loss, but expires on its own. */
+#define BOARD_STEER_HOLD_MS 60000
+#define BOARD_CONTROL_PERIOD_MS 20
+#define BOARD_STATUS_PERIOD_MS 200
