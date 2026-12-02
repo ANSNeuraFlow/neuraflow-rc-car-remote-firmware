@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Neuraflow RC</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #121612;
+    --panel: #1c241e;
+    --line: #314036;
+    --text: #e8f2e6;
+    --muted: #9aab9c;
+    --accent: #e07a32;
+    --ok: #7dba6a;
+    --bad: #d07070;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100%;
+    padding: 14px 14px 28px;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header, section, .wide { width: min(100%, 440px); margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  h1 { font-size: 1.15rem; font-weight: 650; margin: 0; }
+  h2 { font-size: 0.95rem; margin: 18px 0 8px; }
+  #link.up { color: var(--ok); }
+  #link.down { color: var(--bad); }
+  #pad {
+    position: relative;
+    width: min(100%, 440px);
+    aspect-ratio: 1;
+    margin: 14px auto 8px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background:
+      linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat,
+      var(--panel);
+    touch-action: none;
+  }
+  #knob {
+    position: absolute;
+    width: 68px;
+    height: 68px;
+    margin: -34px 0 0 -34px;
+    left: 50%;
+    top: 50%;
+    border-radius: 50%;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .edge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.75rem;
+    pointer-events: none;
+  }
+  .edge.top { top: 8px; }
+  .edge.bottom { bottom: 8px; }
+  p { color: var(--muted); margin: 6px 0; font-size: 0.92rem; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  button {
+    appearance: none;
+    flex: 1;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 12px 8px;
+    font: inherit;
+  }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  #save { width: 100%; margin-top: 8px; }
+  .slider { display: block; margin-top: 12px; color: var(--muted); font-size: 0.92rem; }
+  .slider input { width: 100%; margin-top: 6px; }
+  #hz-row[hidden], #calpanel[hidden] { display: none; }
+  #calpanel { margin-top: 10px; padding: 10px; border: 1px solid var(--accent); border-radius: 12px; }
+  #calpanel .big { font-size: 1.6rem; color: var(--text); text-align: center; margin: 4px 0; }
+  .row.nudge button { padding: 14px 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Neuraflow RC</h1>
+  <div id="link" class="down">rozłączono</div>
+</header>
+<div id="pad">
+  <div class="edge top">przód</div>
+  <div class="edge bottom">hamulec / wstecz</div>
+  <div id="knob"></div>
+</div>
+<div class="wide">
+  <p id="axes">gaz 0.00 · skręt 0.00</p>
+  <p>Pierwsze pociągnięcie w dół hamuje. Puść drążek i pociągnij drugi raz po zatrzymaniu auta, żeby włączyć wstecz.</p>
+</div>
+<section>
+  <h2>Gaz</h2>
+  <p id="armed">ESC uzbraja się…</p>
+  <label class="slider">Limit gazu <span id="limit-value">40%</span>
+    <input id="limit" type="range" min="10" max="100" step="5" value="40">
+  </label>
+</section>
+<section>
+  <h2>Skręt</h2>
+  <p id="servo">Serwo —</p>
+  <div class="row">
+    <button id="steer-test" type="button">Test skrętu</button>
+  </div>
+  <div class="row">
+    <button type="button" data-hold="-1">◀ Pełne lewo</button>
+    <button type="button" data-hold="1">Pełne prawo ▶</button>
+  </div>
+  <div class="row">
+    <button id="calib" type="button">Kalibracja</button>
+    <button id="invert" type="button">Odwróć skręt</button>
+  </div>
+  <div id="calpanel" hidden>
+    <p class="big" id="calus">1500 µs</p>
+    <input id="calslider" type="range" min="1000" max="2000" step="1" value="1500" style="width:100%">
+    <div class="row nudge">
+      <button type="button" data-nudge="-20">−20</button>
+      <button type="button" data-nudge="-5">−5</button>
+      <button type="button" data-nudge="-1">−1</button>
+      <button type="button" data-nudge="1">+1</button>
+      <button type="button" data-nudge="5">+5</button>
+      <button type="button" data-nudge="20">+20</button>
+    </div>
+    <p>Gaz jest zablokowany. Zbliżaj się do końca przyciskami −5 / +5. Gdy koła przestaną się ruszać albo serwo zacznie bzyczeć, cofnij o 20–30 µs i dopiero wtedy zapisz punkt.</p>
+    <div class="row">
+      <button type="button" data-point="left">Zapisz lewo</button>
+      <button type="button" data-point="center">Zapisz środek</button>
+      <button type="button" data-point="right">Zapisz prawo</button>
+    </div>
+    <button id="save" type="button">Zapisz kalibrację</button>
+  </div>
+  <p id="cal">Włącz kalibrację, ustaw koła w skrajnych pozycjach i na środku, zapisz trzy punkty.</p>
+</section>
+<section>
+  <h2>Światła</h2>
+  <div class="row">
+    <button type="button" data-light="off">Wyłączone</button>
+    <button type="button" data-light="solid">Stałe</button>
+    <button type="button" data-light="blink">Miganie</button>
+  </div>
+  <label class="slider">Jasność <span id="bri-value">100%</span>
+    <input id="bri" type="range" min="0" max="100" step="1" value="100">
+  </label>
+  <label class="slider" id="hz-row" hidden>Częstotliwość <span id="hz-value">2.0 Hz</span>
+    <input id="hz" type="range" min="0.5" max="10" step="0.5" value="2">
+  </label>
+</section>
+<script>
+const link = document.getElementById("link");
+const pad = document.getElementById("pad");
+const knob = document.getElementById("knob");
+const axes = document.getElementById("axes");
+const armed = document.getElementById("armed");
+const servo = document.getElementById("servo");
+const cal = document.getElementById("cal");
+const calibBtn = document.getElementById("calib");
+const invertBtn = document.getElementById("invert");
+const steerTestBtn = document.getElementById("steer-test");
+const limitInput = document.getElementById("limit");
+const limitValue = document.getElementById("limit-value");
+const briInput = document.getElementById("bri");
+const briValue = document.getElementById("bri-value");
+const hzInput = document.getElementById("hz");
+const hzValue = document.getElementById("hz-value");
+const hzRow = document.getElementById("hz-row");
+const calPanel = document.getElementById("calpanel");
+const calSlider = document.getElementById("calslider");
+const calLabel = document.getElementById("calus");
+
+// Raw stick position, -1..1. t: up = forward, s: right = positive.
+const stick = { t: 0, s: 0 };
+let socket = null;
+let dragging = false;
+let inverted = false;
+let steerTest = false;
+let calibrating = false;
+let steerHold = 0;
+let holdLeft = 0;
+let calUs = 1500;
+let calDrag = false;
+let calHold = 0;
+let lightMode = "off";
+let lightsHold = 0;
+let throttleLimit = 0.4;
+
+try {
+  const stored = Number(localStorage.getItem("throttleLimit"));
+  if (stored >= 0.1 && stored <= 1) {
+    throttleLimit = stored;
+  }
+} catch (error) { /* storage unavailable */ }
+
+function send(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+  }
+}
+
+function throttleOut() {
+  return stick.t * throttleLimit;
+}
+
+function steerOut() {
+  return steerHold !== 0 ? steerHold : stick.s;
+}
+
+function placeKnob() {
+  knob.style.left = ((steerOut() + 1) * 50) + "%";
+  knob.style.top = ((1 - stick.t) * 50) + "%";
+  axes.textContent = "gaz " + throttleOut().toFixed(2) + " · skręt " + steerOut().toFixed(2) +
+    (steerHold !== 0 ? " (trzymany jeszcze " + holdLeft + " s)" : "");
+}
+
+function paintLimit() {
+  limitInput.value = String(Math.round(throttleLimit * 100));
+  limitValue.textContent = Math.round(throttleLimit * 100) + "%";
+}
+
+function paintHold() {
+  document.querySelectorAll("[data-hold]").forEach((button) => {
+    button.classList.toggle("on", Number(button.dataset.hold) === steerHold);
+  });
+  placeKnob();
+}
+
+function paintCal() {
+  calSlider.value = String(calUs);
+  calLabel.textContent = calUs + " µs";
+}
+
+function setCal(us) {
+  calUs = Math.max(1000, Math.min(2000, Math.round(us)));
+  // Ignore status echoes for a moment so the slider does not jump back.
+  calHold = Date.now() + 400;
+  paintCal();
+  send({ cmd: "calib_us", us: calUs });
+}
+
+function paintLights() {
+  document.querySelectorAll("[data-light]").forEach((button) => {
+    button.classList.toggle("on", button.dataset.light === lightMode);
+  });
+  hzRow.hidden = lightMode !== "blink";
+  briValue.textContent = briInput.value + "%";
+  hzValue.textContent = Number(hzInput.value).toFixed(1) + " Hz";
+}
+
+function sendLights() {
+  lightsHold = Date.now() + 400;
+  paintLights();
+  send({ cmd: "lights", mode: lightMode, bri: Number(briInput.value), hz: Number(hzInput.value) });
+}
+
+function applyLights(message) {
+  if (Date.now() < lightsHold) {
+    return;
+  }
+  lightMode = message.light;
+  briInput.value = String(message.bri);
+  hzInput.value = String(message.hz);
+  paintLights();
+}
+
+function applyStatus(message) {
+  if (typeof message.us !== "number") {
+    return;
+  }
+  armed.textContent = message.armed
+    ? "ESC uzbrojony · " + message.esc + " µs"
+    : "ESC uzbraja się…";
+
+  servo.textContent = "Serwo " + message.us + " µs · L " + message.left + " · Ś " + message.center + " · P " + message.right;
+  calibrating = !!message.calib;
+  calibBtn.classList.toggle("on", calibrating);
+  calPanel.hidden = !calibrating;
+  if (calibrating && !calDrag && Date.now() >= calHold) {
+    calUs = message.us;
+    paintCal();
+  }
+
+  inverted = !!message.inv;
+  invertBtn.classList.toggle("on", inverted);
+  steerTest = !!message.test;
+  steerTestBtn.classList.toggle("on", steerTest);
+  steerTestBtn.textContent = steerTest ? "Test skrętu (gaz zablokowany)" : "Test skrętu";
+
+  steerHold = message.hold || 0;
+  holdLeft = message.hold_s || 0;
+  paintHold();
+
+  if (message.calerr) {
+    cal.textContent = "Punkty odrzucone: lewo, środek i prawo muszą być po kolei i co najmniej 50 µs od siebie.";
+  } else if (calibrating) {
+    cal.textContent = "Kalibracja: serwo trzyma pozycję z suwaka, drążek nie skręca.";
+  } else if (!message.cal) {
+    cal.textContent = "Brak kalibracji — serwo jeździ w bezpiecznym zakresie 1350–1650 µs. Włącz kalibrację i zapisz trzy punkty.";
+  } else {
+    cal.textContent = "Kalibracja zapisana.";
+  }
+
+  applyLights(message);
+}
+
+function connect() {
+  socket = new WebSocket("ws://" + location.host + "/ws");
+  socket.onopen = () => {
+    link.textContent = "połączono";
+    link.className = "up";
+  };
+  socket.onmessage = (event) => {
+    try {
+      applyStatus(JSON.parse(event.data));
+    } catch (error) { /* ignore malformed status */ }
+  };
+  socket.onclose = () => {
+    link.textContent = "rozłączono";
+    link.className = "down";
+    dragging = false;
+    stick.t = 0;
+    stick.s = 0;
+    placeKnob();
+    setTimeout(connect, 1000);
+  };
+  socket.onerror = () => socket.close();
+}
+
+function moveStick(event) {
+  const rect = pad.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width;
+  const y = (event.clientY - rect.top) / rect.height;
+  stick.s = Math.max(-1, Math.min(1, x * 2 - 1));
+  stick.t = Math.max(-1, Math.min(1, 1 - y * 2));
+  placeKnob();
+}
+
+function releaseStick() {
+  dragging = false;
+  stick.t = 0;
+  stick.s = 0;
+  placeKnob();
+}
+
+pad.addEventListener("pointerdown", (event) => {
+  dragging = true;
+  pad.setPointerCapture(event.pointerId);
+  moveStick(event);
+});
+pad.addEventListener("pointermove", (event) => {
+  if (dragging) {
+    moveStick(event);
+  }
+});
+pad.addEventListener("pointerup", releaseStick);
+pad.addEventListener("pointercancel", releaseStick);
+pad.addEventListener("lostpointercapture", releaseStick);
+
+limitInput.addEventListener("input", () => {
+  throttleLimit = Number(limitInput.value) / 100;
+  paintLimit();
+  placeKnob();
+  try {
+    localStorage.setItem("throttleLimit", String(throttleLimit));
+  } catch (error) { /* storage unavailable */ }
+});
+
+steerTestBtn.addEventListener("click", () => {
+  steerTest = !steerTest;
+  send({ cmd: "steer_test", on: steerTest });
+});
+
+document.querySelectorAll("[data-hold]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const dir = Number(button.dataset.hold);
+    steerHold = steerHold === dir ? 0 : dir;
+    holdLeft = steerHold !== 0 ? 60 : 0;
+    paintHold();
+    send({ cmd: "hold", dir: steerHold });
+  });
+});
+
+calibBtn.addEventListener("click", () => send({ cmd: "calib", on: !calibrating }));
+invertBtn.addEventListener("click", () => send({ cmd: "invert", on: !inverted }));
+
+calSlider.addEventListener("pointerdown", () => { calDrag = true; });
+calSlider.addEventListener("pointerup", () => { calDrag = false; });
+calSlider.addEventListener("pointercancel", () => { calDrag = false; });
+calSlider.addEventListener("input", () => setCal(Number(calSlider.value)));
+document.querySelectorAll("[data-nudge]").forEach((button) => {
+  button.addEventListener("click", () => setCal(calUs + Number(button.dataset.nudge)));
+});
+document.querySelectorAll("[data-point]").forEach((button) => {
+  button.addEventListener("click", () => send({ cmd: "cal", point: button.dataset.point }));
+});
+document.getElementById("save").addEventListener("click", () => send({ cmd: "save" }));
+
+document.querySelectorAll("[data-light]").forEach((button) => {
+  button.addEventListener("click", () => {
+    lightMode = button.dataset.light;
+    sendLights();
+  });
+});
+briInput.addEventListener("input", sendLights);
+hzInput.addEventListener("input", sendLights);
+
+// Background tabs get throttled timers, so commands would arrive in bursts and
+// the car would jump between the command and the 250 ms failsafe. When the page
+// is hidden, release the stick once and stop streaming: the firmware failsafe
+// then holds neutral steadily. A full-lock hold lives in the firmware and
+// survives this on purpose (it expires there after 60 s).
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    dragging = false;
+    stick.t = 0;
+    stick.s = 0;
+    placeKnob();
+    send({ t: 0, s: 0 });
+  }
+});
+
+setInterval(() => {
+  if (!document.hidden) {
+    send({ t: throttleOut(), s: stick.s });
+  }
+}, 33);
+
+paintLimit();
+paintLights();
+placeKnob();
+connect();
+</script>
+</body>
+</html>
